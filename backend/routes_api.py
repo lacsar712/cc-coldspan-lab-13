@@ -169,6 +169,62 @@ def _bind_crud(svc: Any, prefix: str, tag: str) -> list[Callable[..., Any]]:
     return [list_items, summary, risks, get_one, create, set_status, search]
 
 
+@get("/api/seals/continuity")
+async def api_seals_continuity(request: Request) -> dict[str, Any]:
+    _user(request)
+    return {
+        "continuity": survey_svc.continuity_report(),
+        "light": survey_svc.continuity_light(),
+        "gap_marks": seal_svc.list_gap_marks(),
+        "jumps": seal_svc.list_jumps(200),
+    }
+
+
+@get("/api/seals/jumps/{jump_id:int}")
+async def api_seals_jump(request: Request, jump_id: int) -> dict[str, Any]:
+    _user(request)
+    row = seal_svc.get_jump(jump_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="旁路账册无此记录")
+    return {"jump": row}
+
+
+@post("/api/seals/take-next")
+async def api_seals_take_next(request: Request, data: dict[str, Any]) -> dict[str, Any]:
+    u = _require_write(request)
+    try:
+        item = seal_svc.take_next(
+            str(data.get("box_code") or "").strip(),
+            str(data.get("route_seg") or "").strip(),
+            u["username"],
+            str(data.get("status") or "完好"),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"item": item}
+
+
+@get("/api/intake/batch/{box_code:str}")
+async def api_intake_batch(request: Request, box_code: str) -> dict[str, Any]:
+    _user(request)
+    batch = intake_svc.batch_ref(box_code)
+    if not batch:
+        raise HTTPException(status_code=404, detail="该箱无到件批次")
+    return {"batch": batch, "seal_lock": intake_svc.seal_lock_state(box_code)}
+
+
+@get("/api/surveys/seal-gate/{box_code:str}")
+async def api_survey_seal_gate(request: Request, box_code: str) -> dict[str, Any]:
+    _user(request)
+    return survey_svc.handoff_seal_gate(box_code)
+
+
+@get("/api/surveys/continuity")
+async def api_surveys_continuity(request: Request) -> dict[str, Any]:
+    _user(request)
+    return {"continuity": survey_svc.continuity_report(), "light": survey_svc.continuity_light()}
+
+
 API_HANDLERS: list[Any] = [
     api_session,
     api_login,
@@ -178,6 +234,12 @@ API_HANDLERS: list[Any] = [
     api_policy,
     api_health,
     api_linkage_evaluate,
+    api_seals_continuity,
+    api_seals_jump,
+    api_seals_take_next,
+    api_intake_batch,
+    api_survey_seal_gate,
+    api_surveys_continuity,
     *_bind_crud(lane_svc, "/api/lanes", "lanes"),
     *_bind_crud(intake_svc, "/api/intake", "intake"),
     *_bind_crud(logger_svc, "/api/loggers", "loggers"),

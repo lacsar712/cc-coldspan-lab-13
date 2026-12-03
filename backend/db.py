@@ -112,6 +112,33 @@ CREATE TABLE IF NOT EXISTS handoff_survey (
     updated_at TEXT NOT NULL
 );
 
+-- 连续封号取号键：只存一个水位，取号在同一写事务内递增。
+CREATE TABLE IF NOT EXISTS seal_seq (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    next_no INTEGER NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- 跳号残影旁路账册：正式册之外的影子轨，记录被拒取号与入册指纹。
+CREATE TABLE IF NOT EXISTS seal_jump_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    attempted_seal_no TEXT NOT NULL,
+    box_code TEXT NOT NULL,
+    route_seg TEXT NOT NULL,
+    reason_code TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+-- 封号锁：按箱登记，防两路同时取号撞号。
+CREATE TABLE IF NOT EXISTS seal_lock (
+    box_code TEXT PRIMARY KEY,
+    holder TEXT NOT NULL,
+    acquired_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS audit_trail (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     entity TEXT NOT NULL,
@@ -134,16 +161,26 @@ BUSINESS_TABLES = (
     "handoff_survey",
 )
 
+# 连续封号旁路轨：不参与正式台账计数，但可查。
+SEAL_SUPPORT_TABLES = ("seal_seq", "seal_jump_ledger", "seal_lock")
+
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+_initialized: set[str] = set()
+
+
 def ensure_db() -> None:
+    key = str(DB_PATH)
+    if key in _initialized:
+        return
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(DB_PATH) as conn:
         conn.executescript(SCHEMA_SQL)
         conn.commit()
+    _initialized.add(key)
 
 
 @contextmanager
@@ -154,6 +191,28 @@ def connect() -> Iterator[sqlite3.Connection]:
     try:
         yield conn
     finally:
+        conn.close()
+
+
+@contextmanager
+def write_txn() -> Iterator[sqlite3.Connection]:
+    """写事务：BEGIN IMMEDIATE 先拿写锁，跨连接串行，杜绝两路同读同写。"""
+    ensure_db()
+    conn = sqlite3.connect(DB_PATH, timeout=15, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    started = False
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        started = True
+        yield conn
+        conn.execute("COMMIT")
+        started = False
+    finally:
+        if started:
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
         conn.close()
 
 
@@ -205,9 +264,22 @@ def fetch_by_box(table: str, box_code: str, limit: int = 20) -> list[dict[str, A
 
 
 def health_snapshot() -> dict[str, Any]:
+    counts = {t: count_table(t) for t in BUSINESS_TABLES}
+    # 页面口径的短键（与 linkage.lab_overview 对齐），只增不改。
+    alias = {
+        "lanes": "lane_zone",
+        "intake": "intake_lot",
+        "loggers": "logger_bind",
+        "excursions": "excursion",
+        "holds": "hold_box",
+        "releases": "release_cert",
+        "seals": "route_seal",
+        "surveys": "handoff_survey",
+    }
+    counts.update({short: counts[table] for short, table in alias.items()})
     return {
         "db_path": str(DB_PATH),
-        "counts": {t: count_table(t) for t in BUSINESS_TABLES},
+        "counts": counts,
         "audit": count_table("audit_trail"),
         "generated_at": now_iso(),
     }

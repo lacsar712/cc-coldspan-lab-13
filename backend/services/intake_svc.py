@@ -2,9 +2,10 @@
 """冷链跨段 · 到件收货服务。"""
 from __future__ import annotations
 
+import time
 from typing import Any
 
-from db import audit, connect, now_iso
+from db import audit, connect, now_iso, write_txn
 
 
 def _row(r: Any) -> dict[str, Any]:
@@ -21,6 +22,47 @@ def get_item(item_id: int) -> dict[str, Any] | None:
     with connect() as conn:
         r = conn.execute("SELECT * FROM intake_lot WHERE id=?", (item_id,)).fetchone()
         return _row(r) if r else None
+
+
+def batch_ref(box_code: str) -> dict[str, Any] | None:
+    """到件收货页只核对批次：批号/品规/件数/廊道，不替铅封页判连续。"""
+    with connect() as conn:
+        r = conn.execute(
+            "SELECT lot_no, box_code, lane_code, product_sku, qty, status FROM intake_lot"
+            " WHERE box_code=? ORDER BY id DESC LIMIT 1",
+            (box_code,),
+        ).fetchone()
+    return _row(r) if r else None
+
+
+def seal_lock_state(box_code: str) -> dict[str, Any]:
+    with connect() as conn:
+        r = conn.execute("SELECT * FROM seal_lock WHERE box_code=?", (box_code,)).fetchone()
+    return {"locked": r is not None, "holder": (r["holder"] if r else None)}
+
+
+def acquire_seal_lock(box_code: str, actor: str, timeout_s: float = 10.0) -> None:
+    """封号锁：按箱登记；两路同时取号时后到者排队，不能同时读到同一水位。"""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        try:
+            with write_txn() as conn:
+                conn.execute(
+                    "INSERT INTO seal_lock(box_code, holder, acquired_at) VALUES (?,?,?)",
+                    (box_code, actor, now_iso()),
+                )
+            return
+        except Exception as exc:  # sqlite3.IntegrityError 或写锁繁忙
+            if "UNIQUE" not in str(exc) and "locked" not in str(exc).lower():
+                raise
+            if time.monotonic() >= deadline:
+                raise ValueError(f"封号锁：箱 {box_code} 正在被另一路取号，超时未获锁") from exc
+            time.sleep(0.02)
+
+
+def release_seal_lock(box_code: str, actor: str) -> None:
+    with write_txn() as conn:
+        conn.execute("DELETE FROM seal_lock WHERE box_code=? AND holder=?", (box_code, actor))
 
 
 def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:

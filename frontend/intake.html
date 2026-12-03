@@ -34,6 +34,15 @@
       </form>
     </section>
     <section class="panel panel-secondary">
+      <h2>批次核对（到件页只核批次）</h2>
+      <div class="cross-row">
+        <label>箱号<input id="batch-box" placeholder="例如 BOX-岛冷托17" /></label>
+        <button type="button" id="btn-batch">核对批次</button>
+      </div>
+      <pre id="batch-out" class="summary-box"></pre>
+      <p class="chain-note">到件页只核对批次与封号锁；封号连续详情归路段铅封页，不放这里冒充齐套。</p>
+    </section>
+    <section class="panel panel-secondary">
       <h2>本页汇总</h2>
       <pre id="summary-box" class="summary-box"></pre>
       <p class="chain-note">主链：廊道 → 收货 → 绑仪 → 超温 → 扣留 → 放行 → 铅封 → 交班贯验</p>

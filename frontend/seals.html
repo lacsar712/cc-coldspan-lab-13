@@ -19,6 +19,7 @@
         <h2>当前数据</h2>
         <button type="button" id="btn-refresh">刷新</button>
       </div>
+      <p id="seal-watermark" class="chain-note">上一枚封号：加载中…</p>
       <div id="data-table" class="table-host"></div>
     </section>
     <section class="panel">
@@ -30,6 +31,25 @@
         <label>状态（完好/断封）<input name="status" type="text" required /></label>
         <button type="submit" data-write-only>提交本页写入</button>
       </form>
+      <div class="cross-row take-row">
+        <label>取号箱号<input id="take-box" placeholder="BOX-岛冷托17" /></label>
+        <label>取号路段<input id="take-seg" placeholder="仓D→站东" /></label>
+        <button type="button" id="btn-take-next" data-write-only>取一枚连续号</button>
+      </div>
+      <p class="chain-note">取号口只发连续号；跳号/重号拒回刷，不写正式铅封册。</p>
+    </section>
+    <section class="panel panel-secondary">
+      <h2>连续详情（空档）</h2>
+      <pre id="seal-continuity-out" class="summary-box"></pre>
+      <p class="chain-note">对账只认正式集合；空档/重号如实标出，不涂绿。</p>
+    </section>
+    <section class="panel">
+      <div class="panel-head">
+        <h2>旁路账册（拒因）</h2>
+        <button type="button" id="btn-jump-refresh">刷新账册</button>
+      </div>
+      <div id="seal-jump-table" class="table-host"></div>
+      <pre id="seal-jump-detail" class="summary-box"></pre>
     </section>
     <section class="panel panel-secondary">
       <h2>本页汇总</h2>

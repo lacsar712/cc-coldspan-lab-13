@@ -139,6 +139,16 @@ button:disabled, .btn-sm:disabled { opacity: 0.45; cursor: not-allowed; }
 .st-warn { background: #fff4d6; color: var(--warn); }
 .st-bad { background: #fdecea; color: var(--danger); }
 .st-neutral { background: #eef3f5; color: #42565c; }
+/* 空档标记：标黄，不许当绿 */
+.gap-mark {
+  background: #fff4d6;
+  color: var(--warn);
+  border-left: 3px solid var(--warn);
+  padding: 0.45rem 0.6rem;
+  border-radius: 6px;
+  margin: 0 0 0.55rem;
+}
+.take-row { margin-top: 0.85rem; }
 .empty { opacity: 0.7; padding: 0.5rem 0; }
 .login-wrap {
   max-width: 440px;
